@@ -211,8 +211,8 @@ public static class StructureRegression
         object clone = Call(commands, "CloneCreatorPlayer", creators[1]);
         Check((string)Get(clone, "Name") == "HistoricalBundleName", "Existing bundle metadata remains preserved on clone/restore");
         Type scanner = assembly.GetType("ZoneSavior.AutoArchiveScanner", true);
-        Check((string)Call(scanner, "ResolvePlayerName", 102L) == "Viking_B", "Archive token uses the correct character");
-        Check((string)Call(scanner, "ResolvePlayerName", 999L) == "unknown", "Archive token fails closed without observation");
+        Check(ArchiveTag(scanner, 1, new long[] { 102 }, 102) == "auto_Viking_B_s76561198000000000_c001", "Archive token uses the correct character");
+        Check(ArchiveTag(scanner, 1, new long[] { 999 }, 999) == "auto_unknown_c001", "Archive token fails closed without observation");
 
         FieldInfo serializerField = store.GetField("Serializer", Static);
         FieldInfo deserializerField = store.GetField("Deserializer", Static);
@@ -243,6 +243,83 @@ public static class StructureRegression
         object[] args = { id, null };
         bool found = (bool)store.GetMethod("TryResolveLastKnownPlayerName", Static).Invoke(null, args);
         Check(found == (expected != null) && (string)args[1] == (expected ?? ""), message);
+    }
+    private static string ArchiveTag(Type scanner, int index, long[] eligible, params long[] pieceOwners)
+    {
+        Type infoType = scanner.GetNestedType("AutoArchiveZoneInfo", BindingFlags.NonPublic);
+        Type zoneType = infoType.GetProperty("Zone").PropertyType;
+        object zone = Activator.CreateInstance(zoneType, new object[] { 0, 0 });
+        object info = Activator.CreateInstance(infoType, new[] { zone });
+        foreach (long owner in pieceOwners) infoType.GetMethod("AddCreator").Invoke(info, new object[] { owner });
+        IList cluster = (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(zoneType));
+        cluster.Add(zone);
+        IDictionary infos = (IDictionary)Activator.CreateInstance(typeof(Dictionary<,>).MakeGenericType(zoneType, infoType));
+        infos.Add(zone, info);
+        return (string)Call(scanner, "BuildTag", index, cluster, infos, new HashSet<long>(eligible));
+    }
+    private static void ArchiveDisplayNames(Assembly assembly, DateTime now)
+    {
+        Type scanner = assembly.GetType("ZoneSavior.AutoArchiveScanner", true);
+        Type commands = assembly.GetType("ZoneSavior.ZoneBundleCommands", true);
+        const string steam = "steam:76561198043090445";
+        const string suffix = "_s76561198043090445_c047";
+        const string korean = "\ubc2d\uba54\uace8";
+        string prefix = new string('L', 32);
+        Action<string, string, string[], string> expect = delegate(string platform, string observed, string[] aliases, string expected)
+        {
+            object player = Record(platform, new long[] { 101 }, aliases, now);
+            object other = Record("steam:76561198000000002", new long[] { 102 }, new[] { "OtherAccount" }, now);
+            object state = State(player, other);
+            IDictionary exact = (IDictionary)Get(state, "CharacterNames");
+            if (observed != null) exact.Add(101L, observed);
+            Call(store, "ReplaceState", state);
+            FieldInfo dirty = store.GetField("_dirty", Static);
+            dirty.SetValue(null, false);
+            string actual = ArchiveTag(scanner, 47, new long[] { 101 }, 101);
+            Check(actual == expected, "Expected archive tag " + expected + ", got " + actual + " for [" + String.Join(", ", aliases) + "]");
+            Check(!(bool)dirty.GetValue(null) && (DateTime)Get(player, "LastSeenUtc") == now, "Tag display lookup is read-only for activity");
+            Sequence(player, "Names", aliases);
+            Sequence(player, "PlayerIds", 101L);
+            Check(exact.Count == (observed == null ? 0 : 1) && (string)exact[101L] == observed, "Tag lookup preserves exact name data");
+            CheckName(101, observed, "Exact lookup used by the creator-name RPC stays independent of the tag");
+            IList creators = (IList)Call(commands, "BuildSourceZoneCreators", new Dictionary<long, string> { { 101, "PieceText" } });
+            Check((string)Get(creators[0], "Name") == observed, "Manifest creator label uses only the exact character name");
+        };
+        expect(steam, "Liv", new[] { "Liv", "Other" }, "auto_Liv" + suffix);
+        expect(steam, null, new[] { " Liv ", "Liv", "", "UNKNOWN", " MaNuAl ", "!!!" }, "auto_Liv" + suffix);
+        expect(steam, null, new[] { korean, "Blows" }, "auto_unknown" + suffix);
+        expect(steam, null, new[] { korean }, "auto_" + korean + suffix);
+        expect(steam, null, new string[] { "", null, "uNkNoWn", "manual", "___", "!?!" }, "auto_unknown" + suffix);
+        expect(steam, null, new[] { "Liv", "liv" }, "auto_unknown" + suffix);
+        expect(steam, null, new[] { "A/B", "A B" }, "auto_unknown" + suffix);
+        expect(steam, null, new[] { prefix + "A", prefix + "B" }, "auto_unknown" + suffix);
+        expect(steam, null, new[] { prefix + "A" }, "auto_" + prefix + suffix);
+        expect(steam, "!!!", new[] { "T W" }, "auto_T_W" + suffix);
+        expect(steam, "manual", new[] { "Other" }, "auto_manual" + suffix);
+        expect(steam, "unknown", new[] { "Other" }, "auto_unknown" + suffix);
+        expect(steam, "UNKNOWN", new[] { "Other" }, "auto_UNKNOWN" + suffix);
+        expect("local:101", null, new[] { "LocalAlias" }, "auto_unknown_c047");
+        expect("local:101", "Local Name", new[] { "LocalAlias" }, "auto_Local_Name_c047");
+        expect("steam:invalid", null, new[] { "Alias" }, "auto_unknown_sinvalid_c047");
+        expect("steam:123456789012345678901", null, new[] { "Alias" }, "auto_unknown_s123456789012345678901_c047");
+        expect("steam:session:76561198043090445", null, new[] { "Alias" }, "auto_unknown" + suffix);
+
+        // The operational report identifies the representative, but omits the other
+        // creator IDs. These two synthetic IDs have a different, known owner hash.
+        const long rep = 873068191, second = 873068192, third = 873068193, active = 1;
+        long[] eligible = { third, second, rep };
+        object account = Record("steam:76561197967215745", eligible, new string[0], now);
+        object group = State(account);
+        ((IDictionary)Get(group, "CharacterNames"))[second] = "KnownCoowner";
+        ((IDictionary)Get(group, "CharacterNames"))[active] = "Active";
+        Call(store, "ReplaceState", group);
+        long[] pieces = { active, active, active, active, second, second, third, rep, rep };
+        const string groupSuffix = "_s76561197967215745_plus2_2f7e47fc_c021";
+        Check(ArchiveTag(scanner, 21, eligible, pieces) == "auto_unknown" + groupSuffix, "Ties prefer the lower eligible ID even when another has a name");
+        ((IList)Get(account, "Names")).Add("Hoyhoyhoyhoyhoy");
+        Check(ArchiveTag(scanner, 21, eligible, pieces) == "auto_Hoyhoyhoyhoyhoy" + groupSuffix, "A unique nickname changes only the display token of a multi-owner tag");
+        Check(ArchiveTag(scanner, 21, eligible, rep, second, second, third) == "auto_KnownCoowner" + groupSuffix, "A higher piece count determines the representative before ID tie-breaking");
+        System.Console.WriteLine("PASS archive display names: exact and fallback, ambiguity before sanitization, identity isolation, eligible owner counts and ties");
     }
     private static void CreatorProtocol(Assembly assembly, DateTime now)
     {
@@ -338,6 +415,7 @@ public static class StructureRegression
             Normalization(now);
             ChainAndIndexes(now);
             CharacterNames(assembly, now);
+            ArchiveDisplayNames(assembly, now);
             CreatorProtocol(assembly, now);
             Grace(assembly, now);
             ArchiveResults(assembly);

@@ -242,7 +242,9 @@ Packages include `ZoneSavior.English.yml` and `ZoneSavior.Korean.yml` beside the
 
 ## Activity and character-name lookup
 
-`activity.yml` stores account activity separately from its `character_names` map. Each character name is the last name actually observed for that player ID. Unknown offline IDs stay unknown until the server sees the character connect or observes it during an activity check; account aliases and building creator-name fields are not treated as verified character names. New archive labels use this mapping, while existing bundles and world data remain unchanged.
+`activity.yml` stores account activity separately from its `character_names` map. Each entry is the last character name observed for that player ID. The creator-name RPC and bundle creator metadata use this exact mapping.
+
+Scheduled scans and `zs_scan reset` name new archives after the representative creator. If the observed name is missing or cannot be used in a filename, the scan uses the sole usable alias on that creator's Steam account. If the account is unknown or has zero or multiple usable aliases, the label is `unknown`.
 
 Runtime reload is conservative: invalid YAML, unsaved runtime changes or an active scan prevent replacement of the current activity state.
 

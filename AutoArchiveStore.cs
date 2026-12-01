@@ -279,6 +279,51 @@ internal static class AutoArchiveStore
         }
     }
 
+    internal static string ResolveArchiveTagNameToken(long playerId, out string platformId)
+    {
+        lock (Sync)
+        {
+            PlayersById.TryGetValue(playerId, out PlayerActivityRecord record);
+            platformId = record?.PlatformId ?? "";
+            if (playerId != 0L && State.CharacterNames.TryGetValue(playerId, out string observedName) &&
+                ZoneSaviorPaths.SanitizeTagToken(observedName) is string exactToken)
+            {
+                return exactToken;
+            }
+
+            // Legacy Steam suffixes can also contain a host or session identifier.
+            // Only an account ID can establish which alias history to use.
+            if (record == null || !platformId.StartsWith("steam:", StringComparison.OrdinalIgnoreCase) ||
+                !ZoneSaviorSteamIds.IsBareSteamId64(platformId.Substring("steam:".Length)))
+            {
+                return "unknown";
+            }
+
+            string? uniqueAlias = null;
+            string token = "unknown";
+            foreach (string name in record.Names)
+            {
+                string alias = name?.Trim() ?? "";
+                if (alias.Length == 0 ||
+                    string.Equals(alias, "unknown", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(alias, "manual", StringComparison.OrdinalIgnoreCase) ||
+                    ZoneSaviorPaths.SanitizeTagToken(alias) is not string aliasToken)
+                {
+                    continue;
+                }
+
+                // Different names can produce the same filename after cleanup or truncation.
+                if (uniqueAlias != null && !string.Equals(uniqueAlias, alias, StringComparison.Ordinal))
+                {
+                    return "unknown";
+                }
+                uniqueAlias = alias;
+                token = aliasToken;
+            }
+            return token;
+        }
+    }
+
     public static bool TryGetPlayerIdsBySteamId(string steamId, out List<long> playerIds, out string normalizedSteamId)
     {
         normalizedSteamId = ZoneSaviorSteamIds.Normalize(steamId);

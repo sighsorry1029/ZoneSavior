@@ -764,8 +764,8 @@ internal static class AutoArchiveScanner
 
     private static string BuildOwnerToken(long playerId)
     {
-        string name = ResolvePlayerName(playerId);
-        string steamId = ResolveSteamId(playerId);
+        string name = AutoArchiveStore.ResolveArchiveTagNameToken(playerId, out string platformId);
+        string steamId = ResolveSteamId(platformId);
         if (!string.Equals(steamId, "unknown", StringComparison.Ordinal))
         {
             return $"{name}_s{steamId}";
@@ -774,32 +774,21 @@ internal static class AutoArchiveScanner
         return name;
     }
 
-    private static string ResolvePlayerName(long playerId)
+    private static string ResolveSteamId(string platformId)
     {
-        if (!AutoArchiveStore.TryResolveLastKnownPlayerName(playerId, out string name))
+        if (string.IsNullOrWhiteSpace(platformId) ||
+            !platformId.StartsWith("steam:", StringComparison.OrdinalIgnoreCase))
         {
             return "unknown";
         }
 
-        return ZoneSaviorPaths.SanitizeTagToken(name);
-    }
-
-    private static string ResolveSteamId(long playerId)
-    {
-        if (!AutoArchiveStore.TryGetPlayerRecord(playerId, out PlayerActivityRecord record) ||
-            string.IsNullOrWhiteSpace(record.PlatformId) ||
-            !record.PlatformId.StartsWith("steam:", StringComparison.OrdinalIgnoreCase))
-        {
-            return "unknown";
-        }
-
-        string digits = ZoneSaviorSteamIds.Normalize(record.PlatformId);
+        string digits = ZoneSaviorSteamIds.Normalize(platformId);
         if (!string.IsNullOrWhiteSpace(digits))
         {
             return digits;
         }
 
-        string raw = record.PlatformId.Substring("steam:".Length);
+        string raw = platformId.Substring("steam:".Length);
         string sanitized = new(raw
             .Where(character => char.IsLetterOrDigit(character) || character == '-' || character == '_')
             .ToArray());

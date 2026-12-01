@@ -54,7 +54,7 @@ SupportFill saves terrain contact samples instead of treating every WearNTear fo
 
 ## Auto archive naming
 
-Automatic archive tags use the representative creator name or Steam ID, cluster order, and a collision suffix when needed. The save timestamp is left to the filesystem metadata and the activity run record:
+An automatic archive tag starts with the representative creator's observed character name. If that name is missing or unusable, the scan uses the sole usable alias on the same Steam account, or `unknown` if it cannot identify one. The tag includes the Steam ID when known, the cluster number, and a suffix on collision. The filesystem metadata and activity run record hold the save timestamp.
 
 ```text
 auto_{owner}_cNNN

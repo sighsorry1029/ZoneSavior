@@ -80,11 +80,11 @@ internal static class ZoneSaviorPaths
         return segment;
     }
 
-    public static string SanitizeTagToken(string value, int maxLength = 32)
+    public static string? SanitizeTagToken(string value, int maxLength = 32)
     {
         if (string.IsNullOrWhiteSpace(value))
         {
-            return "unknown";
+            return null;
         }
 
         char[] invalidChars = Path.GetInvalidFileNameChars();
@@ -111,7 +111,7 @@ internal static class ZoneSaviorPaths
             sanitized = sanitized.Substring(0, maxLength).Trim('_');
         }
 
-        return string.IsNullOrWhiteSpace(sanitized) ? "unknown" : sanitized;
+        return sanitized.Length == 0 ? null : sanitized;
     }
 }
 
