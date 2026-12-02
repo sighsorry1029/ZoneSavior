@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.6
+
+- Scheduled scans and `zs_scan reset` now use the representative creator's sole usable Steam account alias in new archive names when their observed character name is missing or cannot be used in a filename. If the alias is missing or ambiguous, the label is `unknown`.
+- Distinct aliases count separately even if they differ only in case or produce the same filename after cleanup or truncation. The alias is used only for the archive label. Creator-name lookups and bundle creator records still use directly observed names, and existing archives can be restored under their original tags.
+
 ## 1.3.5
 
 - Automatic save-and-reset scans can now clear an eligible zone containing player-planted crops or an individual unregistered prefab. Objects excluded by the bundle policy are not backed up and cannot be restored from that bundle.
